@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GrönVäx Säljstatistik</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'gronvax-green': '#1e4029', // Huvudfärg
+                        'gronvax-light': '#d9f99d',  // Ljusgrön accent
+                        'gronvax-accent': '#facc15', // Guld/Gul accent (Uppnått)
+                        'gronvax-dark': '#102e1c', // Mörkare grön för text
+                        'gronvax-next': '#d97706', // Mörk Guld/Bärnsten för "Nästa mål"
+                        'milestone-bg': '#f7f9f7', // Ljusgrå bakgrund för milestones
+                    },
+                    boxShadow: {
+                        'custom': '0 4px 12px rgba(0, 0, 0, 0.08)',
+                        'xl-strong': '0 20px 25px -5px rgba(30, 64, 41, 0.1), 0 10px 10px -5px rgba(30, 64, 41, 0.04)',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9f7;
+        }
+        .card {
+            background-color: white;
+            border-radius: 1rem;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.05);
+            padding: 1.5rem;
+            transition: transform 0.2s;
+        }
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 25px rgba(0, 0, 0, 0.1);
+        }
+        /* STYLING FÖR DEN VERTIKALA PROGRESSIONEN (Stegen) */
+        .milestone-tracker {
+            position: relative;
+            padding: 20px 0;
+            display: flex;
+            flex-direction: column-reverse; /* Visa lägsta mål först */
+            gap: 20px;
+        }
+        .milestone-tracker::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 8px; /* Tjock vertikal linje */
+            background-color: #e5e7eb; /* Ljusgrå baslinje */
+            border-radius: 4px;
+            z-index: 5;
+        }
+        .milestone-rung {
+            position: relative;
+            display: flex;
+            align-items: center;
+            width: 100%;
+            z-index: 10;
+        }
+        /* Denna pil pekar mot den aktiva rutan */
+        .milestone-rung.active-target .milestone-content::before {
+            content: '';
+            position: absolute;
+            right: -10px; /* Standard: pekar höger */
+            top: 50%;
+            transform: translateY(-50%) rotate(45deg);
+            width: 20px;
+            height: 20px;
+            background-color: #fffbeb; /* Matchar .next-goal bakgrund */
+            border-top: 2px solid #facc15;
+            border-right: 2px solid #facc15;
+            z-index: 20;
+            clip-path: polygon(0 0, 100% 0, 100% 100%, 0% 100%);
+        }
+        .milestone-rung.active-target .order-3 .milestone-content::before {
+             left: -10px;
+             right: auto;
+             border-top: 2px solid #facc15;
+             border-right: 2px solid #facc15;
+             transform: translateY(-50%) rotate(225deg);
+        }
+
+        .milestone-content {
+            flex-grow: 1;
+            padding: 15px;
+            border-radius: 0.75rem;
+            transition: all 0.3s;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            border: 2px solid transparent;
+            position: relative; /* Viktigt för pilen */
+        }
+        /* Guld/Gul stylad */
+        .milestone-content.completed {
+            background-color: #1e4029; /* gronvax-green */
+            color: white;
+            border-color: #facc15; /* Guld ram */
+        }
+        .milestone-content.next-goal {
+            background-color: #fffbeb; /* Ljus Gulvit bakgrund */
+            border-color: #facc15; /* Guld ram */ 
+        }
+        /* Mitten av stegen - Ikoncirkeln */
+        .milestone-icon {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background-color: white;
+            border: 4px solid #e5e7eb;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 15px;
+            z-index: 15;
+            transition: all 0.3s;
+        }
+        .milestone-icon.completed {
+            background-color: #facc15; /* Guld */
+            border-color: #1e4029;
+            box-shadow: 0 0 0 4px #1e4029; /* Dubbel ram */
+        }
+        .milestone-icon.next-goal {
+            background-color: #facc15; /* Guld */
+            border-color: #d97706; /* Mörkare Guld border */
+            box-shadow: 0 0 0 4px #d97706;
+        }
+        .milestone-icon i {
+            font-size: 1.5rem;
+            color: #9ca3af; /* Grå ikon */
+            transition: all 0.3s;
+        }
+        .milestone-icon.completed i {
+            color: #1e4029; /* Mörkgrön ikon */
+        }
+        .milestone-icon.next-goal i {
+            color: white;
+        }
+    </style>
+    <script type="module">
+        // Importerar nödvändiga Firebase-funktioner för realtidsuppdatering.
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, updateDoc, increment, onSnapshot, setDoc, getDoc, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- DIN FIREBASE CONFIG ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyBNQhWjJcoHp3D_ONQlBlveVRSBzolKeas",
+            authDomain: "stavtest-27f30.firebaseapp.com",
+            projectId: "stavtest-27f30",
+            storageBucket: "stavtest-27f30.firebasestorage.app",
+            messagingSenderId: "508129017070",
+            appId: "1:508129017070:web:8f348016daa70b5e1ac7ff",
+            measurementId: "G-38195T4SD8"
+        };
+        // -----------------------------------------------------------------------
+
+        let db, auth;
+        const PROFIT_PER_UNIT = 40; // Vinst per stav
+        
+        // --- BONUS LOGIK (Nivåer) ---
+        const BONUS_TIERS = [
+            { threshold: 100, bonus: 250, label: "100 st" },
+            { threshold: 150, bonus: 250, label: "150 st" },
+            { threshold: 200, bonus: 250, label: "200 st" },
+            { threshold: 500, bonus: 500, label: "500 st" }
+        ];
+
+        const DUMMY_APP_ID = "gronvax-salj-prod"; 
+        const TOTAL_SALES_DOC_PATH = `artifacts/${DUMMY_APP_ID}/public/data/global_sales/total_sales_doc`;
+
+        setLogLevel('debug');
+
+        async function initializeFirebase() {
+            if (!firebaseConfig.apiKey) {
+                document.getElementById('status-message').textContent = 'FEL: Firebase Config saknas i koden.';
+                return;
+            }
+
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+
+            document.getElementById('status-message').textContent = 'Ansluter till databas...';
+
+            try {
+                await signInAnonymously(auth);
+                startRealtimeListener(); 
+                document.getElementById('status-message').textContent = `Ansluten till live-statistik.`;
+            } catch (error) {
+                console.error("Fel vid inloggning/anslutning:", error);
+                document.getElementById('status-message').textContent = `FEL vid anslutning! Kontrollera Firebase Console & Säkerhetsregler. Fel: ${error.code || error.message}`;
+            }
+        }
+        
+        function getTotalSalesDocRef() {
+            return doc(db, TOTAL_SALES_DOC_PATH);
+        }
+        
+        /**
+         * Försöker skapa dokumentet om det saknas. Använder setDoc som hanterar "create" behörighet bättre.
+         */
+        async function ensureInitialDocumentExists() {
+            const docRef = getTotalSalesDocRef();
+            try {
+                const docSnap = await getDoc(docRef);
+                if (!docSnap.exists()) {
+                    // Använder setDoc för att skriva det initiala dokumentet. Krävde 'create' behörighet.
+                    await setDoc(docRef, { totalSales: 0, lastUpdated: new Date().toISOString() });
+                    console.log("Initialt dokument skapat.");
+                }
+            } catch (err) {
+                 console.error("KRITISKT FEL: Kan inte skapa/kontrollera initial data. Se behörigheter.", err);
+                 // Om detta fel inträffar, är det ett rent behörighetsfel (skrivrättigheter).
+                 displayMessage(`KRITISKT FEL: Kan inte skriva initial data. Kontrollera skrivbehörigheter i Firestore Rules.`, 'error');
+                 throw err; // Stoppar vidare execution om felet är kritiskt
+            }
+        }
+
+
+        /**
+         * Huvudlogik för att uppdatera UI baserat på databasändringar
+         */
+        function startRealtimeListener() {
+            if (!db) return;
+            
+            // Kör en gång för att säkerställa att dokumentet finns (och testar skrivbehörighet)
+            ensureInitialDocumentExists(); 
+
+            onSnapshot(getTotalSalesDocRef(), (docSnapshot) => { 
+                let totalSales = 0;
+                let totalBonus = 0;
+                
+                if (docSnapshot.exists()) {
+                    totalSales = docSnapshot.data().totalSales || 0;
+                } else {
+                   // Om dokumentet raderas efter initial skapande (väldigt osannolikt)
+                   totalSales = 0;
+                }
+
+                for (const tier of BONUS_TIERS) {
+                    if (totalSales >= tier.threshold) {
+                        totalBonus += tier.bonus;
+                    }
+                }
+
+                const baseProfit = totalSales * PROFIT_PER_UNIT;
+                const totalProfit = baseProfit + totalBonus;
+                
+                updateDashboard(totalSales, baseProfit, totalBonus, totalProfit);
+                updateMilestoneTracker(totalSales); 
+            }, (error) => {
+                console.error("Fel vid realtidslyssning:", error);
+                displayMessage(`FEL vid hämtning av data. Kontrollera om Firestore Security Rules tillåter läsning.`, 'error');
+            });
+        }
+        
+        /**
+         * Uppdaterar den vertikala bonusstegen
+         */
+        function updateMilestoneTracker(totalSales) {
+            const container = document.getElementById('milestone-tracker');
+            const nextTier = BONUS_TIERS.find(t => totalSales < t.threshold);
+
+            let html = '';
+            
+            // Vi loopar baklänges för att bygga stegen från botten upp (lägsta mål först)
+            [...BONUS_TIERS].reverse().forEach((tier, index) => {
+                const isCompleted = totalSales >= tier.threshold;
+                const isNextGoal = nextTier && nextTier.threshold === tier.threshold;
+                
+                const contentClasses = isCompleted ? 'completed' : (isNextGoal ? 'next-goal' : 'bg-milestone-bg');
+                const iconClasses = isCompleted ? 'completed' : (isNextGoal ? 'next-goal' : '');
+                const rungClasses = isNextGoal ? 'active-target' : ''; // Ny klass för pilen
+                
+                // Ikon: Nu bara checkmark eller trophy
+                const icon = isCompleted ? 'fa-check' : 'fa-trophy'; 
+                
+                // Placerar korten alternerande vänster/höger
+                const isLeft = index % 2 === 0;
+
+                html += `
+                    <div class="milestone-rung ${rungClasses}">
+                        <div class="w-1/2 ${isLeft ? 'order-1 text-right pr-4' : 'order-3 pl-4'}">
+                            <div class="milestone-content ${contentClasses}">
+                                <p class="text-base font-bold ${isCompleted ? 'text-white' : 'text-gronvax-dark'}">Mål: ${tier.threshold.toLocaleString('sv-SE')} st</p>
+                                <p class="text-xl font-extrabold ${isCompleted ? 'text-gronvax-accent' : 'text-gronvax-next'}">${tier.bonus.toLocaleString('sv-SE')} kr</p>
+                            </div>
+                        </div>
+                        <div class="milestone-icon ${iconClasses} order-2">
+                            <i class="fa-solid ${icon}"></i>
+                        </div>
+                        <div class="w-1/2 ${isLeft ? 'order-3' : 'order-1'}"></div>
+                    </div>
+                `;
+            });
+
+            container.innerHTML = html;
+
+            // Uppdatera status för nästa bonusmål (Övergripande rubrik)
+            const progressStatusContainer = document.getElementById('progress-status-container');
+            if (nextTier) {
+                const remaining = nextTier.threshold - totalSales;
+                const previousThreshold = BONUS_TIERS.slice().reverse().find(t => totalSales >= t.threshold)?.threshold || 0;
+                const progressSinceLastTier = totalSales - previousThreshold;
+                const currentTierSpan = nextTier.threshold - previousThreshold;
+                const percentage = Math.min(100, (progressSinceLastTier / currentTierSpan) * 100);
+
+                // Ändra färg på "Nästa mål" här till Guldigt
+                progressStatusContainer.innerHTML = `
+                    <div class="text-center mb-4">
+                        <h3 class="text-xl font-bold text-gronvax-dark flex items-center justify-center">
+                            <i class="fa-solid fa-flag-checkered mr-2 text-gronvax-next"></i> 
+                            Nästa Mål: ${nextTier.label}
+                        </h3>
+                        <p class="text-lg font-extrabold text-gronvax-next mt-1">
+                            ${remaining.toLocaleString('sv-SE')} st kvar!
+                        </p>
+                        
+                        <div class="w-full h-3 bg-gray-200 rounded-full mt-3 overflow-hidden">
+                            <div class="bg-gronvax-green h-full rounded-full transition-all duration-700" style="width: ${percentage}%"></div>
+                        </div>
+                        <p class="text-xs text-gray-500 mt-1">${totalSales.toLocaleString('sv-SE')} / ${nextTier.threshold.toLocaleString('sv-SE')} stavar</p>
+                    </div>
+                `;
+            } else {
+                progressStatusContainer.innerHTML = `
+                    <h3 class="text-xl font-bold text-gronvax-green flex items-center justify-center">
+                        <i class="fa-solid fa-medal mr-2 text-gronvax-accent"></i> 
+                        **Alla bonusmål uppnådda!**
+                    </h3>
+                    <p class="text-gray-600 text-lg font-bold mt-2">
+                        Maximal bonus säkrad.
+                    </p>
+                `;
+            }
+        }
+        
+        function updateDashboard(totalSales, baseProfit, totalBonus, totalProfit) {
+            document.getElementById('total-sales').textContent = totalSales.toLocaleString('sv-SE');
+            document.getElementById('total-base-profit').textContent = baseProfit.toLocaleString('sv-SE', { style: 'currency', currency: 'SEK' });
+            document.getElementById('total-bonus-profit').textContent = totalBonus.toLocaleString('sv-SE', { style: 'currency', currency: 'SEK' });
+            document.getElementById('total-final-profit').textContent = totalProfit.toLocaleString('sv-SE', { style: 'currency', currency: 'SEK' });
+        }
+        
+        const handleSaleRegistration = async (type) => {
+            const unitsInput = document.getElementById('sale-units-input');
+            let units = parseInt(unitsInput.value, 10);
+
+            if (isNaN(units) || units <= 0) {
+                displayMessage('Ange ett giltigt antal stavar.', 'error');
+                return;
+            }
+
+            let change = units;
+            let actionText = `${units} stavar registrerade!`;
+
+            if (type === 'remove') {
+                change = -units;
+                actionText = `${units} stavar borttagna!`;
+            }
+
+            try {
+                const docRef = getTotalSalesDocRef();
+                // Säkra skrivning/uppdatering: Förutsätter att dokumentet nu finns (eller skapades via ensureInitialDocumentExists)
+                await updateDoc(docRef, {
+                    totalSales: increment(change),
+                    lastUpdated: new Date().toISOString()
+                }); 
+
+                unitsInput.value = '';
+                displayMessage(`${actionText} (Uppdateras live)`, 'success');
+
+            } catch (error) {
+                console.error("Fel vid registrering av försäljning:", error);
+                // Ändra till info för tydligare felmeddelande till användaren
+                displayMessage(`FEL: Kunde inte ${type === 'add' ? 'lägga till' : 'ta bort'} sälj. Kontrollera behörigheter.`, 'error');
+            }
+        };
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            const addBtn = document.getElementById('add-sale-btn');
+            const removeBtn = document.getElementById('remove-sale-btn');
+            const unitsInput = document.getElementById('sale-units-input');
+
+            unitsInput.closest('form').addEventListener('submit', (e) => e.preventDefault());
+
+            if(addBtn) {
+                addBtn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    handleSaleRegistration('add');
+                });
+            }
+             if(removeBtn) {
+                removeBtn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    handleSaleRegistration('remove');
+                });
+            }
+        });
+
+        function displayMessage(message, type) {
+            const container = document.getElementById('message-box');
+            container.classList.remove('hidden', 'bg-red-100', 'bg-green-100', 'text-red-700', 'text-green-700', 'bg-blue-100', 'bg-yellow-100', 'text-yellow-700');
+            container.textContent = message;
+
+            if (type === 'success') {
+                container.classList.add('bg-green-100', 'text-green-700');
+            } else if (type === 'error') { 
+                container.classList.add('bg-red-100', 'text-red-700');
+            } else if (type === 'info') {
+                 container.classList.add('bg-blue-100', 'text-blue-700');
+            }
+
+            setTimeout(() => {
+                container.classList.add('hidden');
+            }, 5000);
+        }
+
+        window.onload = initializeFirebase;
+    </script>
+</head>
+<body class="p-4 md:p-8 flex justify-center items-start min-h-screen">
+
+    <div id="message-box" class="hidden fixed top-4 right-4 p-4 rounded-lg font-medium shadow-lg z-50 transition duration-300"></div>
+
+    <div class="w-full max-w-2xl mx-auto">
+        <h1 class="text-3xl font-extrabold text-gronvax-green mb-8 text-center flex items-center justify-center">
+            <i class="fa-solid fa-seedling text-gronvax-green mr-3 text-4xl"></i>
+            GrönVäx Säljstatistik
+        </h1>
+
+        <!-- Status & System Info --><div class="bg-blue-100 text-blue-800 p-3 rounded-xl text-sm mb-6 font-semibold shadow-custom text-center" id="status-message">
+            Laddar system...
+        </div>
+
+        <div class="space-y-6">
+            <!-- Dashboard Översikt --><div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                
+                <!-- TOTAL SÅLDA STAVAR --><div class="card bg-gronvax-green text-white p-6 relative overflow-hidden md:col-span-1 shadow-xl-strong">
+                    <i class="fa-solid fa-cubes-stacked absolute right-4 top-4 text-white/20 text-5xl"></i>
+                    <p class="text-sm font-semibold opacity-80">Total sålda stavar</p>
+                    <p class="text-4xl font-extrabold mt-2 tracking-tight" id="total-sales">0</p>
+                </div>
+
+                <!-- TOTAL BAS-FÖRTJÄNST --><div class="card bg-gronvax-light text-gronvax-green p-6 relative overflow-hidden shadow-custom">
+                    <i class="fa-solid fa-calculator absolute right-4 top-4 text-gronvax-green/20 text-5xl"></i>
+                    <p class="text-sm font-semibold text-gronvax-green/90">Basförtjänst (40 kr/st)</p>
+                    <p class="text-4xl font-extrabold mt-2 tracking-tight" id="total-base-profit">0 kr</p>
+                </div>
+                
+                <!-- TOTAL BONUSFÖRTJÄNST --><div class="card bg-gronvax-accent text-gronvax-green p-6 relative overflow-hidden shadow-custom">
+                    <i class="fa-solid fa-trophy absolute right-4 top-4 text-gronvax-green/20 text-5xl"></i>
+                    <p class="text-sm font-semibold text-gronvax-green/90">Bonusförtjänst</p>
+                    <p class="text-4xl font-extrabold mt-2 tracking-tight" id="total-bonus-profit">0 kr</p>
+                </div>
+            </div>
+
+            <!-- TOTAL KASSAVINST & PROGRESSION --><div class="card bg-white p-6 mb-8 border-t-4 border-gronvax-green shadow-lg">
+                 <div class="flex justify-between items-center pb-4 border-b border-gray-100">
+                    <p class="text-lg font-bold text-gray-700 flex items-center">
+                        <i class="fa-solid fa-sack-dollar mr-2 text-gronvax-green"></i>
+                        TOTAL VINST TILL KASSAN
+                    </p>
+                    <p class="text-4xl font-extrabold text-gronvax-green" id="total-final-profit">0 kr</p>
+                </div>
+                
+                <!-- PROGRESSION STATUS (NEXT GOAL) -->
+                <div id="progress-status-container" class="mt-4 mb-8 bg-milestone-bg p-4 rounded-lg text-center">
+                    <!-- Visar nästa mål och progressbar -->
+                </div>
+                
+                <!-- VERTIKAL MILSTONE TRACKER -->
+                <div class="mt-4 relative text-center">
+                    <h3 class="text-base font-bold text-gray-700 mb-4">Milestones (Bonusnivåer)</h3>
+                    <div id="milestone-tracker" class="milestone-tracker">
+                        <p class="text-center text-gray-500 italic text-sm w-full">Laddar mål...</p>
+                    </div>
+                </div>
+            </div>
+
+
+            <!-- Registrera Försäljning --><div class="card bg-gray-50 p-6">
+                <h2 class="text-xl font-bold text-gray-700 mb-4 border-b border-gray-200 pb-3 flex items-center">
+                    <i class="fa-solid fa-calculator mr-2 text-gronvax-green"></i>
+                    Lägg till / Ta bort Stav-antal
+                </h2>
+                <!-- Formuläret används nu bara för fält, logiken kopplas via knappar --><form id="sale-form">
+                    <input type="number" id="sale-units-input" placeholder="Antal stavar (st)" required min="1" 
+                           class="w-full p-3 border border-gray-300 rounded-lg focus:ring-gronvax-green focus:border-gronvax-green mb-4 bg-white shadow-inner text-lg">
+                    
+                    <!-- Knappar för ADD och REMOVE --><div class="flex space-x-3">
+                        <button type="button" id="remove-sale-btn" class="w-1/2 bg-red-600 text-white p-3 rounded-lg font-semibold hover:bg-red-700 transition duration-200 shadow-md flex items-center justify-center">
+                            <i class="fa-solid fa-minus mr-2"></i> Ta bort
+                        </button>
+                        <button type="button" id="add-sale-btn" class="w-1/2 bg-gronvax-green text-white p-3 rounded-lg font-semibold hover:bg-gronvax-green/90 transition duration-200 shadow-md flex items-center justify-center">
+                            <i class="fa-solid fa-plus mr-2"></i> Lägg till
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
